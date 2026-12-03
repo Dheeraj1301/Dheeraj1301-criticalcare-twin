@@ -60,7 +60,7 @@ class PhysiologicalState(BaseModel):
 
 
 class RiskState(BaseModel):
-    probability: float = 0.0
+    probability: float | None = None
     label: str = "not evaluated"
     target: str = "hospital_death"
     anomaly_score: float = 0.0
@@ -72,8 +72,6 @@ class RiskState(BaseModel):
 class UncertaintyState(BaseModel):
     data_quality_score: float = 0.0
     state_confidence: float = 0.0
-    prediction_confidence: float = 0.0
-    forecast_uncertainty: float = 0.0
     missing_fraction: float = 0.0
 
 

@@ -1,5 +1,7 @@
 # Verification Results
 
+This is the historical platform revision report. See [current model evaluation](MODEL_EVALUATION.md) for the newer patient-grouped results.
+
 Run date: 2026-11-16 (Asia/Calcutta)
 
 ## Automated tests

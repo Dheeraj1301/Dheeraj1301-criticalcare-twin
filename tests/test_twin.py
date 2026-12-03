@@ -36,5 +36,6 @@ def test_invalid_observations(profile):
 def test_events_generated(profile):
     twin = PatientDigitalTwin(profile); twin.ingest(obs(profile))
     types = {e.event_type for e in twin.events.events}
-    assert {"OBSERVATION_RECEIVED","STATE_UPDATED","RISK_CHANGED","FORECAST_UPDATED","SNAPSHOT_CREATED"} <= types
+    assert {"OBSERVATION_RECEIVED","STATE_UPDATED","RISK_CHANGED","SNAPSHOT_CREATED"} <= types
+    assert "FORECAST_UPDATED" not in types
 

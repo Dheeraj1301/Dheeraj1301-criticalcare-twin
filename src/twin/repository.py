@@ -53,8 +53,12 @@ class TwinRepository:
 
     def snapshots(self, twin_id: str) -> list[TwinSnapshot]:
         with self.connect() as db:
-            rows = db.execute("SELECT payload_json FROM twin_snapshots WHERE twin_id=? ORDER BY timestamp", (twin_id,)).fetchall()
+            rows = db.execute("SELECT payload_json FROM twin_snapshots WHERE twin_id=? ORDER BY version", (twin_id,)).fetchall()
         return [TwinSnapshot.model_validate_json(r[0]) for r in rows]
+
+    def has_observation(self, observation_id: str) -> bool:
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM observations WHERE observation_id=?", (observation_id,)).fetchone() is not None
 
     def counts(self) -> dict[str, int]:
         names = ["patients", "twins", "observations", "twin_snapshots", "twin_events", "risk_predictions", "model_metadata"]

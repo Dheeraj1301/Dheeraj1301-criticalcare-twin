@@ -23,7 +23,6 @@ class PatientDigitalTwin:
         self.uncertainty = UncertaintyState()
         self.alerts: list[str] = []
         self.model_outputs: dict = {}
-        self.forecast_outputs: list[dict] = []
         self.provenance = profile.provenance
         self.last_synchronization_time: datetime | None = None
         self.twin_version = 0

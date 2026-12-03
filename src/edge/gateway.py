@@ -7,7 +7,6 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
 
 from src.cloud.object_store import SnapshotObjectStore
 from src.cloud.orion import OrionDigitalTwinClient
@@ -50,9 +49,9 @@ class EdgeGateway:
 
     def build_payload(self, twin, snapshot) -> dict:
         return {
-            "message_id": str(uuid4()), "site_id": self.site_id,
-            "patient_key": self.patient_key(twin.profile.patient_id), "twin_id": twin.twin_id,
-            "twin_version": snapshot.twin_version, "timestamp": snapshot.timestamp.isoformat(),
+            "message_id": snapshot.snapshot_id, "site_id": self.site_id,
+            "patient_key": self.patient_key(f"{twin.profile.patient_id}:{twin.profile.encounter_id}" if twin.profile.encounter_id else twin.profile.patient_id), "twin_id": twin.twin_id,
+            "twin_version": snapshot.twin_version, "timestamp": (snapshot.state.timestamp or snapshot.timestamp).isoformat(),
             "state": snapshot.state.vector(), "derived_state": snapshot.derived_state,
             "risk": snapshot.risk_state.model_dump(mode="json"),
             "uncertainty": snapshot.uncertainty.model_dump(mode="json"),
@@ -70,8 +69,8 @@ class EdgeGateway:
             return False
 
     def _send(self, payload: dict) -> None:
-        entity_id = self.orion.upsert(payload)
         object_key = self.object_store.archive(payload["patient_key"], payload["twin_version"], payload)
+        entity_id = self.orion.upsert(payload)
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO sync_audit VALUES (?,?,?,?)", (payload["message_id"], datetime.now(timezone.utc).isoformat(), entity_id, object_key))
 

@@ -7,7 +7,7 @@
 - MinIO S3-compatible immutable snapshot storage.
 - Offline SQLite outbox and synchronization audit.
 - Observed CSV ingestion; synthetic telemetry and scenario paths removed.
-- Four-model comparison with histogram gradient boosting selected at ROC-AUC 0.8577 and PR-AUC 0.4467.
+- Four-model comparison with histogram gradient boosting selected at patient-grouped final-test ROC-AUC 0.8570 and PR-AUC 0.4422.
 - Ten automated tests passing.
 
 ## Host-dependent remaining check

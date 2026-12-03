@@ -10,7 +10,10 @@ class HospitalMortalityRiskModel:
 
     def __init__(self, artifact: str | Path | None = None) -> None:
         artifact = Path(artifact or Path(__file__).resolve().parents[2] / "models" / "hospital_mortality.joblib")
-        self.bundle = joblib.load(artifact) if artifact.exists() else None
+        try:
+            self.bundle = joblib.load(artifact) if artifact.exists() else None
+        except (OSError, ValueError, ImportError, EOFError):
+            self.bundle = None
 
     def _row(self, state: dict[str, float], static: dict) -> dict[str, float]:
         row = {
@@ -24,19 +27,10 @@ class HospitalMortalityRiskModel:
         }
         return {k: (np.nan if v is None else v) for k, v in row.items()}
 
-    def predict(self, state: dict[str, float], static: dict) -> tuple[float, list[tuple[str, float]]]:
+    def predict(self, state: dict[str, float], static: dict) -> tuple[float | None, list[tuple[str, float]]]:
         row = self._row(state, static)
         if self.bundle is None:
-            # Explicitly labelled fallback heuristic keeps the twin demonstrable before model training.
-            terms = {
-                "heart_rate": max(0, abs(row["heart_rate"] - 80) - 25) / 50 if np.isfinite(row["heart_rate"]) else 0,
-                "spo2": max(0, 94 - row["spo2"]) / 20 if np.isfinite(row["spo2"]) else 0,
-                "systolic_bp": max(0, 95 - row["systolic_bp"]) / 50 if np.isfinite(row["systolic_bp"]) else 0,
-                "respiratory_rate": max(0, row["respiratory_rate"] - 22) / 25 if np.isfinite(row["respiratory_rate"]) else 0,
-                "gcs": max(0, 15 - row["gcs"]) / 12 if np.isfinite(row["gcs"]) else 0,
-            }
-            probability = float(np.clip(0.03 + .22 * sum(terms.values()), .01, .95))
-            return probability, sorted(terms.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
+            return None, []
         import pandas as pd
         frame = pd.DataFrame([row], columns=self.bundle["features"])
         probability = float(self.bundle["model"].predict_proba(frame)[0, 1])

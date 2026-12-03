@@ -11,7 +11,6 @@ def metric_card(name, observed, estimated, delta=0, trend="stable", confidence=0
 
 
 def lifecycle():
-    stages = ["PATIENT / SOURCE", "OBSERVATION", "VALIDATION", "SYNCHRONIZER", "STATE ESTIMATOR", "STATE VECTOR", "RISK + ANOMALY", "FORECAST", "SNAPSHOT"]
     st.markdown('<div class="flow">' + '<span class="flow-arrow">→</span>'.join(f'<span class="flow-node">{x}</span>' for x in stages) + '</div>', unsafe_allow_html=True)
 
 
@@ -22,7 +21,6 @@ def live_pipeline(twin):
         ("VALIDATION", {"OBSERVATION_VALIDATED"}),
         ("STATE ESTIMATE", {"STATE_UPDATED"}),
         ("RISK + ANOMALY", {"RISK_CHANGED", "ANOMALY_DETECTED"}),
-        ("FORECAST", {"FORECAST_UPDATED"}),
         ("SNAPSHOT", {"SNAPSHOT_CREATED"}),
     ]
     latest = twin.events.events[-1].event_type if twin.events.events else ""
@@ -51,9 +49,8 @@ def twin_engine_visual(twin):
 
 def analytics_panel(twin):
     st.markdown(f'''<div class="signal-panel"><div class="signal-title">ATTACHED ANALYTICS</div>
-    <div class="output-chip"><span>HOSPITAL-DEATH MODEL</span><strong>{twin.risk_state.probability:.1%}</strong></div>
+    <div class="output-chip"><span>HOSPITAL-DEATH MODEL</span><strong>{format(twin.risk_state.probability, ".1%") if twin.risk_state.probability is not None else "Unavailable"}</strong></div>
     <div class="output-chip"><span>ANOMALY</span><strong>{twin.risk_state.anomaly_state.upper()} · {twin.risk_state.anomaly_score:.2f}</strong></div>
-    <div class="output-chip"><span>FORECAST</span><strong>{len(twin.forecast_outputs)} STEPS</strong></div>
     <div class="output-chip"><span>DATA QUALITY</span><strong>{twin.uncertainty.data_quality_score:.0%}</strong></div></div>''', unsafe_allow_html=True)
 
 

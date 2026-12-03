@@ -10,7 +10,7 @@ Source: `mitishaagarwal/patient`, 91,713 ICU encounters. Features are age, BMI, 
 
 ## Training and evaluation
 
-Seed 42; stratified 80/20 random encounter split. Logistic regression and a class-balanced random forest are compared. The artifact, exact metrics, class balance, curves, confusion matrix, and timestamp are in `models/hospital_mortality_metadata.json` and `reports/MODEL_EVALUATION.md`.
+Seed 42; patient-grouped train, validation and final test. Candidates are selected on validation PR-AUC, and the cutoff is selected on validation precision subject to at least 90% recall. The final metrics and calibration bins are in the model metadata.
 
 Metrics include ROC-AUC, PR-AUC, precision, recall, F1, confusion matrix at a documented research threshold, and Brier score. These are internal metrics only.
 

@@ -5,7 +5,7 @@
 | Observed ingestion | Audited encounter or timestamped CSV | `Observation` | `src/data`, `app.py` |
 | Validation | Observation | Accepted or rejected values | `src/data/validation.py` |
 | Synchronization | Previous state + observation | Versioned state | `src/twin/synchronizer.py` |
-| Analytics | State + baseline + history | Risk, anomaly, forecast | `src/analytics` |
+| Analytics | State + baseline + history | Risk and anomaly | `src/analytics` |
 | Local audit | Snapshot and events | SQLite records | `src/twin/repository.py` |
 | Edge privacy | Snapshot | Pseudonymous envelope | `src/edge/gateway.py` |
 | Digital-twin platform | Envelope | NGSI-LD entity | `src/cloud/orion.py` |

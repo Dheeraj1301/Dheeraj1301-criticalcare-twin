@@ -1,6 +1,6 @@
 # CRITICALCARE-TWIN
 
-Patient-specific digital-twin research software backed by a real, open-source digital-twin platform and S3-compatible object storage.
+A Cloud–Edge ICU Digital Twin Prototype for Observed Data Synchronization and Hospital Mortality Risk Estimation.
 
 > Research software only. The model has no clinical validation and must not be used for diagnosis, treatment, triage, or patient management.
 
@@ -10,7 +10,7 @@ Patient-specific digital-twin research software backed by a real, open-source di
 flowchart LR
   A[Observed ICU row / uploaded device or EHR CSV] --> B[Edge validation]
   B --> C[PatientDigitalTwin state synchronization]
-  C --> D[Measured model inference + anomaly + forecast]
+  C --> D[Model inference + anomaly]
   C --> E[(Local SQLite audit)]
   C --> F[(Offline outbox)]
   F --> G[FIWARE Orion-LD]
@@ -117,34 +117,24 @@ Open http://localhost:8501. The six workspaces are Command Center, Observation I
 Upload timestamped measurements on the Observation Ingestion page. The accepted columns are:
 
 ```text
-timestamp,heart_rate,systolic_bp,diastolic_bp,respiratory_rate,spo2,temperature,glucose,potassium,gcs
+encounter_id,timestamp,heart_rate,systolic_bp,diastolic_bp,respiratory_rate,spo2,temperature,glucose,potassium,gcs
 ```
 
 Rows are range-validated, synchronized in timestamp order, persisted locally, transformed into a pseudonymous NGSI-LD entity, and archived to MinIO. A disconnected broker or object store does not block the local twin; the exact payload remains in the durable outbox until it is flushed.
 
 ## Measured prediction results
 
-The training script compares four models on the same 80/20 stratified held-out split (seed 42). It selects by ROC-AUC; metrics are never manually raised.
+Models are selected by development PR-AUC on patient-grouped data. The final patient-grouped test gave ROC-AUC 0.8570, PR-AUC 0.4422 and Brier 0.1467. At the development-selected cutoff of 0.2888, test precision was 17.56% and recall was 91.52%. See [model evaluation](reports/MODEL_EVALUATION.md) for counts and the default-cutoff comparison.
 
-| Model | ROC-AUC | PR-AUC | Precision @ 0.25 | Recall @ 0.25 | F1 @ 0.25 | Brier |
-|---|---:|---:|---:|---:|---:|---:|
-| Logistic regression | 0.840 | 0.399 | 0.142 | 0.938 | 0.246 | 0.163 |
-| Random forest | 0.849 | 0.420 | 0.154 | 0.928 | 0.265 | 0.132 |
-| Extra Trees | 0.846 | 0.421 | 0.136 | 0.960 | 0.238 | 0.150 |
-| **Histogram gradient boosting (selected)** | **0.858** | **0.447** | **0.161** | **0.924** | **0.274** | **0.147** |
+## Verify on a Docker-capable device
 
-The selected model improves held-out ROC-AUC from 84.9% to 85.8% and PR-AUC from 42.0% to 44.7% versus the previous random forest. These are internal dataset results, not clinical accuracy or external validation.
+1. Start the platform and run `python scripts/verify_platform.py`. Expect `passed` and `archive_readback` to be true.
+2. In the dashboard, upload an authorized, pseudonymized timestamped export for the selected encounter. Verify that its version advances. Reupload it and verify duplicate rejection.
+3. Restart Streamlit and verify that the selected encounter resumes at its saved version.
+4. Stop Orion-LD, import a new observation, check the outbox, then restart Orion-LD and flush. Check the latest entity and archived object.
+5. To exercise continuous ingestion, set `CCT_OBSERVATION_CSV` to the absolute file path before starting Streamlit, open Observation Ingestion, and atomically replace the export with new rows. The dashboard polls every five seconds while that page is open.
 
-## Verification status
-
-| Check | Result |
-|---|---|
-| Python unit, persistence, gateway, privacy, and dashboard tests | 10 passed |
-| Selected model held-out ROC-AUC | 0.8577 |
-| Selected model held-out PR-AUC | 0.4467 |
-| Real Orion-LD + MinIO end-to-end run on this workstation | Requires a running container daemon |
-
-See [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) for the exact verification boundary.
+The built-in platform check writes a diagnostic fixture. Use an authorized feed for real observation testing. The stack uses local containers and requires no paid cloud account.
 
 ## Repository structure
 

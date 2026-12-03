@@ -5,6 +5,8 @@ from typing import Any
 
 import httpx
 
+CONTEXT = {"@vocab": "https://example.org/criticalcare/"}
+
 
 class OrionDigitalTwinClient:
     def __init__(self, base_url: str = "http://127.0.0.1:1026", timeout: float = 3.0) -> None:
@@ -21,7 +23,7 @@ class OrionDigitalTwinClient:
             "twinId": {"type": "Property", "value": payload["twin_id"]},
             "twinVersion": {"type": "Property", "value": payload["twin_version"]},
             "siteId": {"type": "Property", "value": payload["site_id"]},
-            "observedAt": {"type": "Property", "value": payload["timestamp"]},
+            "snapshotTime": {"type": "Property", "value": payload["timestamp"]},
             "risk": {"type": "Property", "value": payload["risk"]},
             "uncertainty": {"type": "Property", "value": payload["uncertainty"]},
         }
@@ -37,15 +39,19 @@ class OrionDigitalTwinClient:
         entity = self.entity(payload)
         response = httpx.post(
             f"{self.base_url}/ngsi-ld/v1/entities",
-            json=entity,
+            json={**entity, "@context": CONTEXT},
             headers={"Content-Type": "application/ld+json"},
             timeout=self.timeout,
         )
         if response.status_code == 409:
+            current = self.get(payload["patient_key"])
+            remote_version = current.get("twinVersion", current.get(CONTEXT["@vocab"] + "twinVersion", {})).get("value")
+            if remote_version is not None and remote_version >= payload["twin_version"]:
+                return entity["id"]
             attrs = {k: v for k, v in entity.items() if k not in {"id", "type"}}
             response = httpx.patch(
                 f"{self.base_url}/ngsi-ld/v1/entities/{entity['id']}/attrs",
-                json=attrs,
+                json={**attrs, "@context": CONTEXT},
                 headers={"Content-Type": "application/ld+json"},
                 timeout=self.timeout,
             )

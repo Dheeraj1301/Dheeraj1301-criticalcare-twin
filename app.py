@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,7 +15,7 @@ from src.twin.patient_twin import PatientDigitalTwin
 from src.twin.repository import TwinRepository
 from src.twin.state import DataClass, Observation, PatientProfile
 from src.ui.charts import state_history
-from src.ui.components import analytics_panel, event_console, live_pipeline, live_signal_panel, metric_card, patient_visual, twin_engine_visual
+from src.ui.components import event_console, live_pipeline, metric_card, patient_visual
 from src.ui.styles import CSS
 
 ROOT = Path(__file__).resolve().parent
@@ -36,22 +38,44 @@ def load_profiles() -> list[PatientProfile]:
 def init_twin(profile: PatientProfile) -> None:
     repo = TwinRepository(ROOT / "data" / "criticalcare_twin.sqlite")
     repo.save_patient(profile)
-    gateway = EdgeGateway(outbox_path=ROOT / "data" / "edge_outbox.sqlite")
-    twin = PatientDigitalTwin(profile, repository=repo, edge_gateway=gateway)
-    twin.ingest(Observation(patient_id=profile.patient_id, values=profile.baseline, quality={k: 0.82 for k in profile.baseline}, source=DataClass.OBSERVED))
+    gateway = EdgeGateway(outbox_path=ROOT / "data" / "platform_outbox.sqlite")
+    identity = hashlib.sha256(f"{profile.patient_id}:{profile.encounter_id}".encode()).hexdigest()[:24]
+    twin = PatientDigitalTwin(profile, twin_id=f"TWIN-{identity}", repository=repo, edge_gateway=gateway)
+    history = repo.snapshots(twin.twin_id)
+    if history:
+        latest = history[-1]
+        twin.state_history = [snapshot.state for snapshot in history[-500:]]
+        twin.previous_state = history[-2].state if len(history) > 1 else twin.previous_state
+        twin.current_state = latest.state
+        twin.derived_state = latest.derived_state
+        twin.risk_state = latest.risk_state
+        twin.uncertainty = latest.uncertainty
+        twin.twin_version = latest.twin_version
+        twin.last_synchronization_time = latest.state.timestamp
+    else:
+        from src.twin.state import PhysiologicalState
+        from src.twin.state_estimator import StateEstimator
+        baseline = Observation(patient_id=profile.patient_id, values=profile.baseline, timestamp=datetime(1970, 1, 1, tzinfo=timezone.utc), source=DataClass.DERIVED)
+        twin.current_state = StateEstimator().estimate(baseline, PhysiologicalState(), [])
     st.session_state.twin = twin
     st.session_state.ingestion_results = []
 
 
 def ingest_frame(twin: PatientDigitalTwin, frame: pd.DataFrame) -> list[dict]:
     results = []
-    for number, row in frame.iterrows():
-        values = {name: float(row[name]) for name in MEASUREMENTS if name in row and pd.notna(row[name])}
-        timestamp = pd.to_datetime(row.get("timestamp"), utc=True, errors="coerce")
-        if pd.isna(timestamp):
-            timestamp = datetime.now(timezone.utc)
+    times = pd.to_datetime(frame.get("timestamp", pd.Series(index=frame.index, dtype=str)), utc=True, errors="coerce", format="mixed")
+    for number in times.sort_values(kind="stable").index:
+        row, timestamp = frame.loc[number], times.loc[number]
         try:
-            snapshot = twin.ingest(Observation(patient_id=twin.profile.patient_id, timestamp=timestamp.to_pydatetime() if hasattr(timestamp, "to_pydatetime") else timestamp, values=values, quality={k: 1.0 for k in values}, source=DataClass.OBSERVED))
+            if pd.isna(timestamp):
+                raise ValueError("A valid observation timestamp is required.")
+            if str(row.get("encounter_id")) != twin.profile.encounter_id:
+                raise ValueError("Encounter ID does not match the selected encounter.")
+            values = {name: float(row[name]) for name in MEASUREMENTS if name in row and pd.notna(row[name])}
+            key = hashlib.sha256(json.dumps([twin.twin_id, timestamp.isoformat(), values], sort_keys=True).encode()).hexdigest()
+            if twin.repository.has_observation(key):
+                raise ValueError("Duplicate observation.")
+            snapshot = twin.ingest(Observation(observation_id=key, patient_id=twin.profile.patient_id, timestamp=timestamp.to_pydatetime(), values=values, source=DataClass.OBSERVED))
             results.append({"row": int(number), "status": "accepted", "version": snapshot.twin_version, "timestamp": snapshot.timestamp})
         except ValueError as exc:
             results.append({"row": int(number), "status": "rejected", "reason": str(exc)})
@@ -65,7 +89,7 @@ with st.sidebar:
     st.title("TWIN")
     selected = st.selectbox("Observed encounter", labels)
     profile = profiles[labels.index(selected)]
-    if "twin" not in st.session_state or st.session_state.twin.profile.patient_id != profile.patient_id:
+    if "twin" not in st.session_state or st.session_state.twin.profile.encounter_id != profile.encounter_id:
         init_twin(profile)
     page = st.radio("Workspace", PAGES)
     st.divider()
@@ -75,18 +99,18 @@ with st.sidebar:
 twin = st.session_state.twin
 st.markdown('<div class="eyebrow">PATIENT-SPECIFIC COMPUTATIONAL REPRESENTATION</div>', unsafe_allow_html=True)
 st.title(page)
-st.markdown(f'<div class="statusbar"><span class="statuspill">{twin.status}</span><span class="statuspill">{twin.twin_id}</span><span class="statuspill">VERSION {twin.twin_version}</span><span class="statuspill">SOURCE OBSERVED</span></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="statusbar"><span class="statuspill">{twin.status}</span><span class="statuspill">{twin.twin_id}</span><span class="statuspill">VERSION {twin.twin_version}</span></div>', unsafe_allow_html=True)
 
 if page == "Command Center":
     a, b, c, d = st.columns(4)
-    a.metric("Hospital mortality estimate", f"{twin.risk_state.probability:.1%}", help="Dataset outcome estimate; not a diagnosis")
+    a.metric("Hospital mortality estimate", format(twin.risk_state.probability, ".1%") if twin.risk_state.probability is not None else "Unavailable")
     b.metric("Anomaly state", twin.risk_state.anomaly_state.upper(), f"score {twin.risk_state.anomaly_score:.2f}")
     c.metric("State confidence", f"{twin.uncertainty.state_confidence:.0%}")
     d.metric("Data quality", f"{twin.uncertainty.data_quality_score:.0%}")
     left, right = st.columns([1.0, 1.8])
     with left:
         patient_visual(twin)
-        st.info("This encounter baseline comes from the audited ICU dataset. No synthetic telemetry is generated.")
+        st.info(f"Encounter {twin.profile.encounter_id}. Baseline values summarize the source ICU encounter.")
     with right:
         items = list(twin.current_state.parameters.items())
         for start in range(0, len(items), 3):
@@ -97,21 +121,34 @@ if page == "Command Center":
 
 elif page == "Observation Ingestion":
     st.subheader("Ingest observed measurements")
-    st.write("Upload timestamped observations from a bedside export, device gateway, or EHR integration. Required measurement names are shown below; `timestamp` is recommended.")
-    st.code("timestamp," + ",".join(MEASUREMENTS), language="text")
+    st.write("Upload an authorized CSV with encounter ID, timestamp and at least one measurement per row. Use ISO 8601 timestamps with a time zone.")
+    st.code("encounter_id,timestamp," + ",".join(MEASUREMENTS), language="text")
     uploaded = st.file_uploader("Observed CSV", type=["csv"])
     if uploaded is not None:
-        frame = pd.read_csv(uploaded)
-        st.dataframe(frame.head(20), width="stretch", hide_index=True)
         if st.button("Validate and synchronize observations", type="primary"):
-            st.session_state.ingestion_results = ingest_frame(twin, frame)
+            try:
+                st.session_state.ingestion_results = ingest_frame(twin, pd.read_csv(uploaded, dtype={"encounter_id": str}))
+            except (ValueError, UnicodeError) as exc:
+                st.error(f"Unable to read CSV: {exc}")
+    feed = os.getenv("CCT_OBSERVATION_CSV")
+    if feed:
+        @st.fragment(run_every=5)
+        def poll_feed():
+            path = Path(feed)
+            try:
+                stamp = path.stat().st_mtime_ns
+                feed_key = (str(path), stamp, twin.twin_id)
+                if st.session_state.get("feed_key") != feed_key:
+                    st.session_state.ingestion_results = ingest_frame(twin, pd.read_csv(path, dtype={"encounter_id": str}))
+                    st.session_state.feed_key = feed_key
+                    st.rerun()
+                st.caption(f"Last synchronized observation: {twin.last_synchronization_time or 'Waiting for observations'}")
+            except (OSError, ValueError) as exc:
+                st.warning(f"Feed unavailable: {exc}")
+        poll_feed()
     if st.session_state.ingestion_results:
         st.dataframe(pd.DataFrame(st.session_state.ingestion_results), width="stretch", hide_index=True)
     live_pipeline(twin)
-    incoming, engine, outputs = st.columns([1.05, 0.9, 1.05])
-    with incoming: live_signal_panel(twin)
-    with engine: twin_engine_visual(twin)
-    with outputs: analytics_panel(twin)
     event_console(twin.events.events, 10)
 
 elif page == "State Explorer":
@@ -122,10 +159,9 @@ elif page == "State Explorer":
     st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 elif page == "Risk & Explainability":
-    a, b, c = st.columns(3)
-    a.metric("Model-estimated hospital mortality", f"{twin.risk_state.probability:.1%}", twin.risk_state.label)
+    a, b = st.columns(2)
+    a.metric("Model-estimated hospital mortality", format(twin.risk_state.probability, ".1%") if twin.risk_state.probability is not None else "Unavailable", twin.risk_state.label)
     b.metric("Patient-normalized anomaly", f"{twin.risk_state.anomaly_score:.2f}", twin.risk_state.anomaly_state)
-    c.metric("Prediction confidence", f"{twin.risk_state.confidence:.0%}")
     contributions = pd.DataFrame(twin.model_outputs.get("contributions", []), columns=["Feature", "Relative contribution"])
     if not contributions.empty: st.bar_chart(contributions.set_index("Feature"))
     st.info(contribution_note())
@@ -147,4 +183,12 @@ elif page == "Evidence Lab":
     metadata = json.loads((ROOT / "models" / "hospital_mortality_metadata.json").read_text(encoding="utf-8"))
     results = [{"Model": name, "ROC-AUC": m["roc_auc"], "PR-AUC": m["pr_auc"], "Precision @ .25": m["precision_at_0.25"], "Recall @ .25": m["recall_at_0.25"], "Brier": m["brier"]} for name, m in metadata["candidates"].items()]
     st.dataframe(pd.DataFrame(results), width="stretch", hide_index=True)
-    st.caption("Metrics are measured on the held-out encounter split. They are not edited or inflated.")
+    st.caption("Candidate metrics are from patient-grouped development validation.")
+    if final := metadata.get("final_test"):
+        st.subheader("Final patient-grouped test")
+        st.dataframe(pd.DataFrame([
+            {"Cutoff": metadata["threshold"], "Precision": final["precision"], "Recall": final["recall"], "Confusion matrix": str(final["confusion_matrix"])},
+            {"Cutoff": .25, **{k.title(): v for k, v in final["baseline_threshold_0.25"].items() if k != "confusion_matrix"},
+             "Confusion matrix": str(final["baseline_threshold_0.25"]["confusion_matrix"])},
+        ]), hide_index=True)
+        st.caption(f"ROC-AUC {final['roc_auc']:.3f} · PR-AUC {final['pr_auc']:.3f} · Brier {final['brier']:.3f}")
