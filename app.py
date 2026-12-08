@@ -247,6 +247,15 @@ def render_workspace() -> None:
             event_console(twin.events.events, 8)
 
     elif page == "Snapshot Analytics":
+        if cohort:
+            with st.expander("Orion-LD current record"):
+                broker = twin.edge_gateway.orion
+                try:
+                    entity = broker.get(twin.edge_gateway.patient_key(twin.profile.patient_id))
+                    st.caption(f"Broker version {entity['twinVersion']['value']} · {entity['scenario']['value']}")
+                    st.json(entity, expanded=False)
+                except (httpx.HTTPError, KeyError):
+                    st.info("The current broker record is unavailable.")
         render_archive(twin.edge_gateway, twin.profile.patient_id)
 
     elif page == "Evidence Lab":

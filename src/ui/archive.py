@@ -64,6 +64,9 @@ def render_archive(gateway, patient_id):
     if selected == "Latest saved":
         selected = records[-1][0]
     raw, snapshot = choices[selected]
+    scenario = snapshot.get("scenario")
+    if scenario:
+        st.caption(f"Archived scenario · {scenario}")
     st.caption(f"Version {snapshot['twin_version']} · {snapshot['timestamp']} · {snapshot['provenance_class']}")
     st.code(selected, language=None)
     left, middle, right = st.columns(3)
