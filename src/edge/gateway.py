@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from src.cloud.object_store import SnapshotObjectStore
 from src.cloud.orion import OrionDigitalTwinClient
+from src.twin.state import DataClass
 
 
 class EdgeGateway:
@@ -49,14 +50,15 @@ class EdgeGateway:
         return hashlib.sha256(f"{self.salt}:{patient_id}".encode()).hexdigest()[:20]
 
     def build_payload(self, twin, snapshot) -> dict:
+        simulated = any(parameter.source == DataClass.SIMULATED for parameter in snapshot.state.parameters.values())
         return {
             "message_id": str(uuid4()), "site_id": self.site_id,
             "patient_key": self.patient_key(twin.profile.patient_id), "twin_id": twin.twin_id,
-            "twin_version": snapshot.twin_version, "timestamp": snapshot.timestamp.isoformat(),
+            "twin_version": snapshot.twin_version, "timestamp": (snapshot.state.timestamp or snapshot.timestamp).isoformat(),
             "state": snapshot.state.vector(), "derived_state": snapshot.derived_state,
             "risk": snapshot.risk_state.model_dump(mode="json"),
             "uncertainty": snapshot.uncertainty.model_dump(mode="json"),
-            "provenance_class": "OBSERVED_OR_MODEL_ESTIMATED",
+            "provenance_class": "SIMULATED" if simulated else "OBSERVED_OR_MODEL_ESTIMATED",
         }
 
     def publish(self, twin, snapshot) -> bool:

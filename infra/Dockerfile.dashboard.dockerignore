@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!app.py
+!src/
+!src/**
+!config/
+!config/**
+!models/
+!models/**
+!data/
+!data/metadata/
+!data/metadata/**
+**/__pycache__/

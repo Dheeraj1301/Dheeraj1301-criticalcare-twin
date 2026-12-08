@@ -14,6 +14,7 @@ def utcnow() -> datetime:
 
 class DataClass(StrEnum):
     OBSERVED = "OBSERVED"
+    SIMULATED = "SIMULATED"
     DERIVED = "DERIVED"
     MODEL_ESTIMATED = "MODEL_ESTIMATED"
 

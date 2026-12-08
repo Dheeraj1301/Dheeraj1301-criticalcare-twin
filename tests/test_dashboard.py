@@ -1,9 +1,12 @@
+from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
 
 
 def test_all_dashboard_pages_render():
-    pages = ["Command Center", "Observation Ingestion", "State Explorer", "Risk & Explainability", "Digital Twin Platform", "Evidence Lab"]
-    app = AppTest.from_file("app.py", default_timeout=30).run()
+    pages = ["Digital Twin Platform", "Snapshot Analytics", "Observation Ingestion", "Evidence Lab"]
+    app_path = Path(__file__).resolve().parents[1] / "app.py"
+    app = AppTest.from_file(app_path, default_timeout=30).run()
     assert not app.exception
     for page in pages:
         app.radio[0].set_value(page).run()

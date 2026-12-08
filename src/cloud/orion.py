@@ -1,6 +1,7 @@
 """FIWARE Orion-LD adapter for NGSI-LD digital-twin entities."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -17,19 +18,25 @@ class OrionDigitalTwinClient:
 
     def entity(self, payload: dict[str, Any]) -> dict[str, Any]:
         patient_key = payload["patient_key"]
+        observed = datetime.fromisoformat(payload["timestamp"])
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+        timestamp = observed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         properties: dict[str, Any] = {
             "twinId": {"type": "Property", "value": payload["twin_id"]},
             "twinVersion": {"type": "Property", "value": payload["twin_version"]},
             "siteId": {"type": "Property", "value": payload["site_id"]},
-            "observedAt": {"type": "Property", "value": payload["timestamp"]},
+            "observationTime": {"type": "Property", "value": timestamp},
             "risk": {"type": "Property", "value": payload["risk"]},
             "uncertainty": {"type": "Property", "value": payload["uncertainty"]},
         }
+        if "provenance_class" in payload:
+            properties["provenanceClass"] = {"type": "Property", "value": payload["provenance_class"]}
         for name, value in payload["state"].items():
             properties[name] = {
                 "type": "Property",
                 "value": value,
-                "observedAt": payload["timestamp"],
+                "observedAt": timestamp,
             }
         return {"id": self.entity_id(patient_key), "type": "CriticalCareTwin", **properties}
 
@@ -38,17 +45,17 @@ class OrionDigitalTwinClient:
         response = httpx.post(
             f"{self.base_url}/ngsi-ld/v1/entities",
             json=entity,
-            headers={"Content-Type": "application/ld+json"},
             timeout=self.timeout,
         )
         if response.status_code == 409:
             attrs = {k: v for k, v in entity.items() if k not in {"id", "type"}}
-            response = httpx.patch(
+            response = httpx.post(
                 f"{self.base_url}/ngsi-ld/v1/entities/{entity['id']}/attrs",
                 json=attrs,
-                headers={"Content-Type": "application/ld+json"},
                 timeout=self.timeout,
             )
+            if response.status_code == 207:
+                raise RuntimeError(f"Orion-LD only partially updated the twin: {response.text}")
         response.raise_for_status()
         return entity["id"]
 
