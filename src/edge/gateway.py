@@ -51,7 +51,7 @@ class EdgeGateway:
 
     def build_payload(self, twin, snapshot) -> dict:
         simulated = any(parameter.source == DataClass.SIMULATED for parameter in snapshot.state.parameters.values())
-        return {
+        payload = {
             "message_id": str(uuid4()), "site_id": self.site_id,
             "patient_key": self.patient_key(twin.profile.patient_id), "twin_id": twin.twin_id,
             "twin_version": snapshot.twin_version, "timestamp": (snapshot.state.timestamp or snapshot.timestamp).isoformat(),
@@ -60,6 +60,14 @@ class EdgeGateway:
             "uncertainty": snapshot.uncertainty.model_dump(mode="json"),
             "provenance_class": "SIMULATED" if simulated else "OBSERVED_OR_MODEL_ESTIMATED",
         }
+
+        scenario = twin.profile.static_properties.get("scenario")
+        if simulated and scenario:
+            payload["scenario"] = scenario
+            payload["forecast"] = [
+                {**step, "timestamp": step["timestamp"].isoformat()} for step in twin.forecast_outputs
+            ]
+        return payload
 
     def publish(self, twin, snapshot) -> bool:
         payload = self.build_payload(twin, snapshot)

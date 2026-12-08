@@ -8,7 +8,7 @@ from src.analytics.anomaly import TransparentAnomalyDetector
 from src.analytics.forecast import TrajectoryForecaster
 from src.analytics.risk_model import HospitalMortalityRiskModel
 from .feature_engine import FeatureEngine
-from .state import Observation, RiskState, TwinEvent, TwinSnapshot
+from .state import DataClass, Observation, RiskState, TwinEvent, TwinSnapshot
 from .state_estimator import StateEstimator
 from .uncertainty import estimate_uncertainty
 
@@ -46,7 +46,13 @@ class TwinSynchronizer:
             confidence=twin.uncertainty.prediction_confidence,
         )
         twin.model_outputs = {"target": "hospital_death", "probability": probability, "contributions": explanation}
-        twin.forecast_outputs = self.forecaster.forecast(twin.state_history[:-1], new_state)
+        interval_minutes = 5.0
+        if observation.source == DataClass.SIMULATED and twin.last_synchronization_time:
+            elapsed = (observation.timestamp - twin.last_synchronization_time).total_seconds()
+            interval_minutes = max(elapsed, 0.001) / 60
+        twin.forecast_outputs = self.forecaster.forecast(
+            twin.state_history[:-1], new_state, interval_minutes=interval_minutes,
+        )
         twin.uncertainty = estimate_uncertainty(new_state)
         twin.risk_state.confidence = twin.uncertainty.prediction_confidence
         twin.last_synchronization_time = observation.timestamp

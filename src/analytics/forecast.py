@@ -11,7 +11,7 @@ BOUNDS = {"heart_rate": (20, 250), "systolic_bp": (40, 260), "diastolic_bp": (20
 class TrajectoryForecaster:
     """Transparent local-linear forecast for demonstration only."""
 
-    def forecast(self, history: list[PhysiologicalState], current: PhysiologicalState, steps: int = 6, interval_minutes: int = 5) -> list[dict]:
+    def forecast(self, history: list[PhysiologicalState], current: PhysiologicalState, steps: int = 6, interval_minutes: float = 5) -> list[dict]:
         if not current.timestamp:
             return []
         output = []

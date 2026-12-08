@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-from math import sin
 from time import monotonic
 from uuid import uuid4
 from datetime import datetime, timezone
@@ -13,12 +12,13 @@ import httpx
 import streamlit as st
 
 from src.analytics.explainability import contribution_note
-from src.data.validation import BOUNDS
 from src.edge.gateway import EdgeGateway
 from src.twin.patient_twin import PatientDigitalTwin
 from src.twin.repository import TwinRepository
+from src.twin.simulation import SCENARIOS, update_batch
 from src.twin.state import DataClass, Observation, PatientProfile
 from src.ui.archive import render_archive
+from src.ui.cohort import render_cohort
 from src.ui.charts import state_history
 from src.ui.components import analytics_panel, event_console, live_pipeline, live_signal_panel, metric_card, patient_visual, twin_engine_visual
 from src.ui.styles import CSS
@@ -70,29 +70,6 @@ def ingest_frame(twin: PatientDigitalTwin, frame: pd.DataFrame) -> list[dict]:
     return results
 
 
-DEMO_BASELINE = {
-    "heart_rate": 82, "systolic_bp": 116, "diastolic_bp": 72,
-    "respiratory_rate": 17, "spo2": 96, "temperature": 36.9,
-    "glucose": 108, "potassium": 4.1, "gcs": 15,
-}
-DEMO_AMPLITUDE = (12, 10, 6, 3, 2, 0.35, 9, 0.25, 0)
-
-
-def generate_reading(twin: PatientDigitalTwin) -> None:
-    step = twin.twin_version + 1
-    values = {}
-    for index, (name, baseline) in enumerate(DEMO_BASELINE.items()):
-        low, high = BOUNDS[name]
-        value = baseline + DEMO_AMPLITUDE[index] * sin(step * 0.61 + index * 0.7)
-        values[name] = round(min(high, max(low, value)), 2)
-    twin.ingest(Observation(
-        patient_id=twin.profile.patient_id,
-        timestamp=datetime.now(timezone.utc),
-        values=values,
-        source=DataClass.SIMULATED,
-    ))
-
-
 public_demo = os.getenv("CCT_PUBLIC_DEMO") == "1"
 profiles = [] if public_demo else load_profiles()
 labels = [p.static_properties.get("display_label", f"Observed encounter {p.encounter_id or p.patient_id}") for p in profiles]
@@ -108,20 +85,36 @@ with st.sidebar:
     st.divider()
     st.caption("FIWARE ORION-LD · NGSI-LD · MINIO")
     simulated = public_demo or st.toggle("Simulated live twin")
-    interval = st.selectbox("Update interval (seconds)", [2, 3, 5], index=1, disabled=not simulated)
+    cohort = simulated and st.toggle("Multiple patients")
+    count = st.selectbox("Patient count", [2, 3, 4], index=2) if cohort else 1
+    interval = st.selectbox("Update interval (seconds)", [2, 3, 5], index=0, disabled=not simulated)
     running = st.toggle("Run generator", disabled=not simulated)
+    active_patients = []
+    detail = 0
     if simulated:
-        st.caption("Generated demo data · updates while this dashboard is connected")
-        if "demo_twin" not in st.session_state:
+        st.caption("Synthetic research demo · updates while connected")
+        patients = st.session_state.get("demo_twins_by_scenario", {})
+        new_patients = []
+        for scenario in SCENARIOS[:count]:
+            if scenario.name in patients:
+                continue
             demo_id = f"DEMO-{uuid4().hex}"
-            st.session_state.demo_twin = create_twin(PatientProfile(
-                patient_id=demo_id, encounter_id=demo_id, age=62,
-                baseline=DEMO_BASELINE,
-                static_properties={"bmi": 25, "display_label": "Simulated encounter"},
-            ))
-            generate_reading(st.session_state.demo_twin)
-            st.session_state.demo_due = monotonic() + interval
-        schedule = (running, interval)
+            profile = PatientProfile(
+                patient_id=demo_id, encounter_id=demo_id, age=62, baseline=scenario.baseline,
+                static_properties={"bmi": 25, "display_label": scenario.name, "scenario": scenario.name},
+            )
+            new_patients.append((create_twin(profile), scenario))
+        if new_patients:
+            update_batch(new_patients)
+            patients = {**patients, **{scenario.name: twin for twin, scenario in new_patients}}
+            st.session_state.demo_twins_by_scenario = patients
+        active_patients = [(patients[scenario.name], scenario) for scenario in SCENARIOS[:count]]
+        if cohort and page in {"Snapshot Analytics", "Observation Ingestion"}:
+            detail = st.selectbox(
+                "Patient", range(count),
+                format_func=lambda i: f"Patient {i + 1} · {active_patients[i][1].name}",
+            )
+        schedule = (running, interval, count)
         if schedule != st.session_state.get("demo_schedule"):
             st.session_state.demo_due = monotonic() + interval
             st.session_state.demo_schedule = schedule
@@ -132,12 +125,15 @@ with st.sidebar:
 
 @st.fragment(run_every=interval if simulated and running else None)
 def render_workspace() -> None:
-    twin = st.session_state.demo_twin if simulated else st.session_state.twin
+    twin = active_patients[detail][0] if simulated else st.session_state.twin
     if simulated and running and monotonic() + 0.15 >= st.session_state.demo_due:
-        generate_reading(twin)
+        update_batch(active_patients)
         st.session_state.demo_due += interval
         if st.session_state.demo_due <= monotonic():
             st.session_state.demo_due = monotonic() + interval
+    if cohort and page == "Digital Twin Platform":
+        render_cohort(active_patients, interval, running)
+        return
     source = "SIMULATED" if simulated else "OBSERVED"
     st.title("Digital twin" if page == "Digital Twin Platform" else page)
     st.markdown(f'<div class="statusbar"><span class="statuspill">{twin.status}</span><span class="statuspill">{twin.twin_id}</span><span class="statuspill">VERSION {twin.twin_version}</span><span class="statuspill">SOURCE {source}</span></div>', unsafe_allow_html=True)

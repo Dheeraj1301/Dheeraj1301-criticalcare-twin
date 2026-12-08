@@ -34,8 +34,15 @@ class SnapshotObjectStore:
     def ensure_bucket(self) -> None:
         try:
             self.client.head_bucket(Bucket=self.bucket)
-        except ClientError:
-            self.client.create_bucket(Bucket=self.bucket)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] not in {"404", "NoSuchBucket", "NotFound"}:
+                raise
+            try:
+                self.client.create_bucket(Bucket=self.bucket)
+            except ClientError as create_error:
+                if create_error.response["Error"]["Code"] not in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
+                    raise
+                self.client.head_bucket(Bucket=self.bucket)
 
     def archive(self, patient_key: str, version: int, payload: dict[str, Any]) -> str:
         self.ensure_bucket()
