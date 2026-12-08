@@ -18,7 +18,8 @@ def render_cohort(patients, interval, running):
         # A third patient spans the second row. Four patients use a 2 × 2 grid.
         for index, ((twin, scenario), column) in enumerate(zip(row, st.columns(len(row))), start=start + 1):
             with column, st.container(border=True, key=f"cohort_patient_{index}"):
-                st.markdown(f"**Patient {index}** · {scenario.name}")
+                _, phase = scenario.phase(twin.twin_version - 1)
+                st.markdown(f"**Patient {index}** · {scenario.name} · {phase}")
                 vitals = twin.observation_buffer[-1].values
                 st.markdown("  |  ".join(
                     f"{label} **{vitals[name]:g}** {unit}" for name, label, unit in scenario.signals
@@ -30,12 +31,12 @@ def render_cohort(patients, interval, running):
                 figure = go.Figure()
                 figure.add_scatter(x=times, y=trace, mode="lines+markers", name="Filtered",
                                    marker={"size": 4, "color": "#45d6c7"})
-                if len(history) > 1:
+                if twin.forecast_outputs:
                     forecast = twin.forecast_outputs
                     figure.add_scatter(
                         x=[times[-1], *[step["timestamp"] for step in forecast]],
                         y=[trace[-1], *[step[key] for step in forecast]], mode="lines",
-                        line={"dash": "dash", "color": "#ffbd59"}, name="Forecast",
+                        line={"dash": "dash", "color": "#ffbd59"}, name="Scenario projection",
                     )
                 figure.update_layout(
                     height=112, margin={"l": 0, "r": 4, "t": 2, "b": 1}, showlegend=False,
@@ -46,4 +47,4 @@ def render_cohort(patients, interval, running):
                                 config={"displayModeBar": False})
                 delivery = twin.events.events[-1].event_type
                 status = "Orion-LD ✓ · MinIO ✓" if delivery == "CLOUD_SYNCED" else "Delivery queued"
-                st.caption(f"v{twin.twin_version} · {status} · {label} trend (dashed forecast)")
+                st.caption(f"v{twin.twin_version} · {status} · {label} trend (dashed projection)")

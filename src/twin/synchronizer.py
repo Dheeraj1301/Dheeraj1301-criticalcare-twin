@@ -8,6 +8,7 @@ from src.analytics.anomaly import TransparentAnomalyDetector
 from src.analytics.forecast import TrajectoryForecaster
 from src.analytics.risk_model import HospitalMortalityRiskModel
 from .feature_engine import FeatureEngine
+from .simulation import SCENARIOS_BY_NAME
 from .state import DataClass, Observation, RiskState, TwinEvent, TwinSnapshot
 from .state_estimator import StateEstimator
 from .uncertainty import estimate_uncertainty
@@ -47,12 +48,20 @@ class TwinSynchronizer:
         )
         twin.model_outputs = {"target": "hospital_death", "probability": probability, "contributions": explanation}
         interval_minutes = 5.0
-        if observation.source == DataClass.SIMULATED and twin.last_synchronization_time:
+        if observation.sample_interval_seconds is not None and observation.source == DataClass.SIMULATED:
+            interval_minutes = observation.sample_interval_seconds / 60
+        elif observation.source == DataClass.SIMULATED and twin.last_synchronization_time:
             elapsed = (observation.timestamp - twin.last_synchronization_time).total_seconds()
             interval_minutes = max(elapsed, 0.001) / 60
-        twin.forecast_outputs = self.forecaster.forecast(
-            twin.state_history[:-1], new_state, interval_minutes=interval_minutes,
-        )
+        scenario = SCENARIOS_BY_NAME.get(twin.profile.static_properties.get("scenario")) if (
+            observation.source == DataClass.SIMULATED
+        ) else None
+        if scenario:
+            twin.forecast_outputs = scenario.project(new_state, twin.twin_version, interval_minutes)
+        else:
+            twin.forecast_outputs = self.forecaster.forecast(
+                twin.state_history[:-1], new_state, interval_minutes=interval_minutes,
+            )
         twin.uncertainty = estimate_uncertainty(new_state)
         twin.risk_state.confidence = twin.uncertainty.prediction_confidence
         twin.last_synchronization_time = observation.timestamp

@@ -37,6 +37,7 @@ class Observation(BaseModel):
     values: dict[str, float | None]
     quality: dict[str, float] = Field(default_factory=dict)
     source: DataClass = DataClass.OBSERVED
+    sample_interval_seconds: float | None = Field(default=None, gt=0)
 
 
 class ParameterState(BaseModel):

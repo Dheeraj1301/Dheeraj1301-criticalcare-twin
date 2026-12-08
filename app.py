@@ -105,7 +105,7 @@ with st.sidebar:
             )
             new_patients.append((create_twin(profile), scenario))
         if new_patients:
-            update_batch(new_patients)
+            update_batch(new_patients, interval)
             patients = {**patients, **{scenario.name: twin for twin, scenario in new_patients}}
             st.session_state.demo_twins_by_scenario = patients
         active_patients = [(patients[scenario.name], scenario) for scenario in SCENARIOS[:count]]
@@ -127,7 +127,7 @@ with st.sidebar:
 def render_workspace() -> None:
     twin = active_patients[detail][0] if simulated else st.session_state.twin
     if simulated and running and monotonic() + 0.15 >= st.session_state.demo_due:
-        update_batch(active_patients)
+        update_batch(active_patients, interval)
         st.session_state.demo_due += interval
         if st.session_state.demo_due <= monotonic():
             st.session_state.demo_due = monotonic() + interval
@@ -253,6 +253,8 @@ def render_workspace() -> None:
                 try:
                     entity = broker.get(twin.edge_gateway.patient_key(twin.profile.patient_id))
                     st.caption(f"Broker version {entity['twinVersion']['value']} · {entity['scenario']['value']}")
+                    if phase := entity.get("phase"):
+                        st.caption(f"Broker phase · {phase['value']}")
                     st.json(entity, expanded=False)
                 except (httpx.HTTPError, KeyError):
                     st.info("The current broker record is unavailable.")

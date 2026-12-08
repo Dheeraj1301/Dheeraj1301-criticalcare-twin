@@ -32,8 +32,9 @@ class OrionDigitalTwinClient:
         }
         if "provenance_class" in payload:
             properties["provenanceClass"] = {"type": "Property", "value": payload["provenance_class"]}
-        if "scenario" in payload:
-            properties["scenario"] = {"type": "Property", "value": payload["scenario"]}
+        for key in ("scenario", "phase"):
+            if key in payload:
+                properties[key] = {"type": "Property", "value": payload[key]}
         for name, value in payload["state"].items():
             properties[name] = {
                 "type": "Property",

@@ -10,6 +10,7 @@ import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
 
 from src.analytics.forecast import TrajectoryForecaster
+from src.twin.simulation import SCENARIOS_BY_NAME
 from src.twin.state import DataClass, ParameterState, PhysiologicalState
 
 
@@ -67,6 +68,8 @@ def render_archive(gateway, patient_id):
     scenario = snapshot.get("scenario")
     if scenario:
         st.caption(f"Archived scenario · {scenario}")
+        if phase := snapshot.get("phase"):
+            st.caption(f"Episode phase · {phase}")
     st.caption(f"Version {snapshot['twin_version']} · {snapshot['timestamp']} · {snapshot['provenance_class']}")
     st.code(selected, language=None)
     left, middle, right = st.columns(3)
@@ -99,7 +102,11 @@ def render_archive(gateway, patient_id):
     measures = sorted(snapshot["state"])
     if not measures:
         return
-    signal = st.selectbox("Measurement to forecast", measures, index=measures.index("heart_rate") if "heart_rate" in measures else 0)
+    episode = SCENARIOS_BY_NAME.get(scenario)
+    default_signal = episode.signals[0][0] if episode else "heart_rate"
+    signal = st.selectbox("Measurement to forecast", measures,
+                          index=measures.index(default_signal) if default_signal in measures else 0,
+                          key=f"archive_measurement_{key}")
     states = []
     for payload in history[-9:]:
         timestamp = pd.Timestamp(payload["timestamp"]).to_pydatetime()
@@ -113,7 +120,15 @@ def render_archive(gateway, patient_id):
     figure = go.Figure()
     figure.add_scatter(x=series.index, y=series[signal], name="Saved values", mode="lines+markers")
     st.subheader("Measurement history and forecast")
-    if len(states) > 1 and not spacing.empty:
+    forecast = snapshot.get("forecast") if snapshot.get("phase") else None
+    if forecast:
+        figure.add_scatter(
+            x=[series.index[-1], *[pd.Timestamp(row["timestamp"]) for row in forecast]],
+            y=[snapshot["state"][signal], *[row[signal] for row in forecast]],
+            name="Scenario projection", mode="lines+markers", line={"dash": "dash"},
+        )
+        st.caption("Archived six-step projection from the episode model and the filtered readings.")
+    elif len(states) > 1 and not spacing.empty:
         seconds = float(spacing.tail(8).median())
         forecast = TrajectoryForecaster().forecast(states[:-1], states[-1], interval_minutes=seconds / 60)
         figure.add_scatter(x=[states[-1].timestamp, *[row["timestamp"] for row in forecast]],

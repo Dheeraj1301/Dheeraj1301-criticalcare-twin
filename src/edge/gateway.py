@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from src.cloud.object_store import SnapshotObjectStore
 from src.cloud.orion import OrionDigitalTwinClient
+from src.twin.simulation import SCENARIOS_BY_NAME
 from src.twin.state import DataClass
 
 
@@ -64,6 +65,8 @@ class EdgeGateway:
         scenario = twin.profile.static_properties.get("scenario")
         if simulated and scenario:
             payload["scenario"] = scenario
+            if scenario in SCENARIOS_BY_NAME:
+                _, payload["phase"] = SCENARIOS_BY_NAME[scenario].phase(snapshot.twin_version - 1)
             payload["forecast"] = [
                 {**step, "timestamp": step["timestamp"].isoformat()} for step in twin.forecast_outputs
             ]
